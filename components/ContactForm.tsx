@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { CheckCircle2 } from 'lucide-react'
 import { contact } from '@/content/site'
 
 const ENDPOINT = (process.env.NEXT_PUBLIC_ENQUIRY_ENDPOINT || 'https://leads.fxopspro.com/api/v1/ingest').trim()
@@ -15,6 +16,11 @@ const f = contact.form
 type Field = 'name' | 'company' | 'email' | 'phone' | 'interest' | 'message' | 'consent'
 type Errors = Partial<Record<Field, string>>
 type Status = 'idle' | 'sending' | 'sent' | 'failed' | 'offline'
+interface SubmittedEnquiry {
+  name: string
+  email: string
+  interest: string
+}
 
 const validate = (d: FormData): Errors => {
   const s = (k: Field) => String(d.get(k) ?? '').trim()
@@ -36,12 +42,26 @@ export function ContactForm() {
   const uid = useId()
   const [errors, setErrors] = useState<Errors>({})
   const [status, setStatus] = useState<Status>('idle')
+  const [submitted, setSubmitted] = useState<SubmittedEnquiry | null>(null)
+  const doneHeadingRef = useRef<HTMLHeadingElement>(null)
   const id = (k: Field) => `${uid}-${k}`
+
+  useEffect(() => {
+    if (status === 'sent' && submitted) {
+      doneHeadingRef.current?.focus()
+    }
+  }, [status, submitted])
 
   const onBlur = (k: Field, form: HTMLFormElement | null) => {
     if (!form) return
     const e = validate(new FormData(form))
     setErrors((p) => ({ ...p, [k]: e[k] }))
+  }
+
+  const resetForm = () => {
+    setSubmitted(null)
+    setErrors({})
+    setStatus('idle')
   }
 
   const onSubmit = async (ev: FormEvent<HTMLFormElement>) => {
@@ -53,8 +73,16 @@ export function ContactForm() {
     setErrors(e)
     const bad = Object.keys(e)[0] as Field | undefined
     if (bad) return form.querySelector<HTMLElement>(`#${CSS.escape(id(bad))}`)?.focus()
+
+    const summary: SubmittedEnquiry = {
+      name: String(data.get('name') ?? '').trim(),
+      email: String(data.get('email') ?? '').trim(),
+      interest: String(data.get('interest') ?? '').trim(),
+    }
+
     if (String(data.get('_hp') ?? '').trim()) {
       form.reset()
+      setSubmitted(summary)
       setStatus('sent')
       return
     }
@@ -82,6 +110,7 @@ export function ContactForm() {
       const payload = (await res.json().catch(() => null)) as { ok?: boolean } | null
       if (payload?.ok === false) throw new Error('rejected')
       form.reset()
+      setSubmitted(summary)
       setStatus('sent')
     } catch {
       setStatus('failed')
@@ -121,6 +150,37 @@ export function ContactForm() {
       {err(k)}
     </div>
   )
+
+  if (status === 'sent' && submitted) {
+    return (
+      <div role="status" className="flex flex-col items-start py-4">
+        <span className="grid size-12 place-items-center rounded-2xl border border-teal-500/35 bg-teal-500/12 text-accent">
+          <CheckCircle2 className="size-6" aria-hidden="true" />
+        </span>
+        <h3 ref={doneHeadingRef} tabIndex={-1} className="display h-md mt-5 scroll-mt-28 text-fg outline-none">
+          {f.confirmed.title}
+        </h3>
+        <p className="mt-3 max-w-[48ch] text-[15px] leading-relaxed text-muted">
+          {f.confirmed.thanks} <strong className="font-medium text-fg">{submitted.name}</strong>.{' '}
+          {f.confirmed.received} <strong className="font-medium text-fg">{submitted.interest}</strong>{' '}
+          {f.confirmed.replyTo} <span className="font-mono text-fg">{submitted.email}</span>.
+        </p>
+        <dl className="mt-6 grid w-full gap-4 rounded-xl border border-stone-50/10 bg-graphite-950/75 p-4 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="label text-muted">{f.confirmed.interestLabel}</dt>
+            <dd className="mt-1 font-medium text-fg">{submitted.interest}</dd>
+          </div>
+          <div>
+            <dt className="label text-muted">{f.confirmed.emailLabel}</dt>
+            <dd className="mt-1 break-all font-mono text-fg">{submitted.email}</dd>
+          </div>
+        </dl>
+        <button type="button" onClick={resetForm} className="btn-outline label mt-7 min-h-12 w-full justify-center sm:w-auto">
+          {f.confirmed.again}
+        </button>
+      </div>
+    )
+  }
 
   return (
     <form
@@ -200,6 +260,12 @@ export function ContactForm() {
         {err('consent')}
       </div>
 
+      {(status === 'failed' || status === 'offline') && (
+        <p role="alert" className="col-span-12 rounded-xl border border-[#ff8a80]/35 bg-[#ff8a80]/10 px-4 py-3 text-sm text-fg">
+          {status === 'failed' ? f.failed : f.offline}
+        </p>
+      )}
+
       <div className="col-span-12 flex flex-wrap items-center gap-4 sm:gap-6">
         <button
           type="submit"
@@ -208,9 +274,6 @@ export function ContactForm() {
         >
           {status === 'sending' ? f.sending : f.submit}
         </button>
-        <p role="status" aria-live="polite" className="label text-muted">
-          {status === 'sent' ? f.sent : status === 'failed' ? f.failed : status === 'offline' ? f.offline : ''}
-        </p>
       </div>
     </form>
   )

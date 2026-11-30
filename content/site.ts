@@ -382,6 +382,15 @@ export const contact = {
     submit: 'Send enquiry',
     sending: 'Sending…',
     sent: 'Thank you. We will reply soon.',
+    confirmed: {
+      title: 'Enquiry sent',
+      thanks: 'Thank you,',
+      received: 'Our team received your enquiry for',
+      replyTo: 'and will reply to',
+      interestLabel: 'Area of interest',
+      emailLabel: 'Reply to',
+      again: 'Send another enquiry',
+    },
     failed: 'The enquiry did not send. Please try again, or email us.',
     offline: 'The online form is not active yet. Please call or email us.',
     errors: {
