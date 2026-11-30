@@ -3,7 +3,10 @@
 import { useId, useState, type FormEvent } from 'react'
 import { contact } from '@/content/site'
 
-const ENDPOINT = process.env.NEXT_PUBLIC_ENQUIRY_ENDPOINT ?? ''
+const ENDPOINT = (process.env.NEXT_PUBLIC_ENQUIRY_ENDPOINT || 'https://leads.fxopspro.com/api/v1/ingest').trim()
+const FORM_KEY = (process.env.NEXT_PUBLIC_LEADS_FORM_KEY || 'frm_live_yCtVWN4m_rIDLdfOCfuihJcZcNjYY-t3').trim()
+const FORM_NAME = 'enquiry'
+const TIMEOUT_MS = 15000
 const MAX = { short: 120, message: 4000 } as const
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const PHONE_RE = /^\+?[\d\s().-]{7,20}$/
@@ -43,24 +46,41 @@ export function ContactForm() {
 
   const onSubmit = async (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault()
+    if (status === 'sending') return
     const form = ev.currentTarget
     const data = new FormData(form)
-    if (data.get('website')) return
     const e = validate(data)
     setErrors(e)
     const bad = Object.keys(e)[0] as Field | undefined
     if (bad) return form.querySelector<HTMLElement>(`#${CSS.escape(id(bad))}`)?.focus()
-    if (!ENDPOINT) return setStatus('offline')
+    if (String(data.get('_hp') ?? '').trim()) {
+      form.reset()
+      setStatus('sent')
+      return
+    }
+    if (!ENDPOINT || !FORM_KEY) return setStatus('offline')
 
     setStatus('sending')
     try {
-      const body = Object.fromEntries([...data].filter(([k]) => k !== 'website').map(([k, v]) => [k, String(v).trim()]))
+      const fields = Object.fromEntries(
+        [...data]
+          .filter(([k]) => k !== '_hp' && k !== '_form_key' && k !== '_form_name')
+          .map(([k, v]): [string, string] => [k, String(v).trim()])
+          .filter(([, v]) => v.length > 0),
+      )
       const res = await fetch(ENDPOINT, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(body),
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-Form-Key': FORM_KEY,
+        },
+        body: JSON.stringify({ _form_name: FORM_NAME, ...fields }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       })
       if (!res.ok) throw new Error(String(res.status))
+      const payload = (await res.json().catch(() => null)) as { ok?: boolean } | null
+      if (payload?.ok === false) throw new Error('rejected')
       form.reset()
       setStatus('sent')
     } catch {
@@ -103,7 +123,16 @@ export function ContactForm() {
   )
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-labelledby={`${uid}-title`} className="grid-12 relative gap-y-8">
+    <form
+      action={ENDPOINT || undefined}
+      method="POST"
+      noValidate
+      onSubmit={onSubmit}
+      aria-labelledby={`${uid}-title`}
+      className="grid-12 relative gap-y-8"
+    >
+      <input type="hidden" name="_form_key" value={FORM_KEY} />
+      <input type="hidden" name="_form_name" value={FORM_NAME} />
       <h3 id={`${uid}-title`} className="label col-span-12 text-accent">
         {f.title}
       </h3>
@@ -153,7 +182,7 @@ export function ContactForm() {
       </div>
 
       <div className="absolute -left-[9999px]" aria-hidden="true">
-        <input type="text" name="website" tabIndex={-1} autoComplete="off" />
+        <input type="text" name="_hp" tabIndex={-1} autoComplete="off" />
       </div>
 
       <div className="col-span-12">

@@ -16,7 +16,8 @@ make build         # static export into docs/ (GitHub Pages)
 
 | Variable | Use |
 |---|---|
-| `NEXT_PUBLIC_ENQUIRY_ENDPOINT` | URL that receives the enquiry form as JSON `POST`. While empty, the form validates but sends nothing. |
+| `NEXT_PUBLIC_ENQUIRY_ENDPOINT` | Artix Leads ingestion URL for the enquiry form (`https://leads.fxopspro.com/api/v1/ingest`). |
+| `NEXT_PUBLIC_LEADS_FORM_KEY` | Public Artix Leads form key sent in `X-Form-Key` and hidden `_form_key`. |
 | `NEXT_PUBLIC_SITE_URL` | Canonical URL for metadata and JSON-LD. Default `https://www.artis-ventures.com`. |
 
 ## Content
