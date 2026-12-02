@@ -8,9 +8,15 @@ const ENDPOINT = (process.env.NEXT_PUBLIC_ENQUIRY_ENDPOINT || 'https://leads.fxo
 const FORM_KEY = (process.env.NEXT_PUBLIC_LEADS_FORM_KEY || 'frm_live_yCtVWN4m_rIDLdfOCfuihJcZcNjYY-t3').trim()
 const FORM_NAME = 'enquiry'
 const TIMEOUT_MS = 15000
-const MAX = { short: 120, message: 4000 } as const
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-const PHONE_RE = /^\+?[\d\s().-]{7,20}$/
+const MAX = { name: 100, company: 120, email: 254, phone: 24, message: 4000 } as const
+const NAME_RE = /^[\p{L}][\p{L}\s'’.-]*$/u
+const COMPANY_RE = /^[\p{L}\p{N}][\p{L}\p{N}\s&.,'’()\/-]*$/u
+const EMAIL_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,24}$/
+const PHONE_RE = /^\+?[\d\s().-]{7,24}$/
+const CONTROL_RE = /[\p{C}]/u
+const MSG_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/
+const URL_RE = /(?:https?:\/\/|www\.)/i
+const REPEAT_RE = /(.)\1{4,}/u
 
 const f = contact.form
 type Field = 'name' | 'company' | 'email' | 'phone' | 'interest' | 'message' | 'consent'
@@ -22,15 +28,67 @@ interface SubmittedEnquiry {
   interest: string
 }
 
+const isValidEmail = (v: string) => {
+  if (v.length > MAX.email || CONTROL_RE.test(v) || !EMAIL_RE.test(v)) return false
+  const local = v.slice(0, v.indexOf('@'))
+  return local.length <= 64 && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..')
+}
+
+const isValidPhone = (v: string) => {
+  if (!PHONE_RE.test(v)) return false
+  const digits = v.replace(/\D/g, '')
+  return digits.length >= 7 && digits.length <= 15 && !/^(\d)\1+$/.test(digits)
+}
+
 const validate = (d: FormData): Errors => {
   const s = (k: Field) => String(d.get(k) ?? '').trim()
   const e: Errors = {}
-  for (const k of ['name', 'email', 'interest', 'message'] as const) if (!s(k)) e[k] = f.errors.required
-  for (const k of ['name', 'company', 'email', 'phone'] as const) if (s(k).length > MAX.short) e[k] = f.errors.long
-  if (s('message').length > MAX.message) e.message = f.errors.long
-  if (s('email') && !EMAIL_RE.test(s('email'))) e.email = f.errors.email
-  if (s('phone') && !PHONE_RE.test(s('phone'))) e.phone = f.errors.phone
-  if (s('interest') && !(f.interests as readonly string[]).includes(s('interest'))) e.interest = f.errors.required
+
+  const name = s('name')
+  if (!name) e.name = f.errors.required
+  else if (name.length > MAX.name) e.name = f.errors.long
+  else if (
+    name.length < 2 ||
+    CONTROL_RE.test(name) ||
+    !NAME_RE.test(name) ||
+    (name.match(/\p{L}/gu)?.length ?? 0) < 2 ||
+    REPEAT_RE.test(name)
+  ) {
+    e.name = f.errors.name
+  }
+
+  const company = s('company')
+  if (company) {
+    if (company.length > MAX.company) e.company = f.errors.long
+    else if (
+      company.length < 2 ||
+      CONTROL_RE.test(company) ||
+      URL_RE.test(company) ||
+      !COMPANY_RE.test(company) ||
+      (company.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 2
+    ) {
+      e.company = f.errors.company
+    }
+  }
+
+  const email = s('email')
+  if (!email) e.email = f.errors.required
+  else if (!isValidEmail(email)) e.email = f.errors.email
+
+  const phone = s('phone')
+  if (phone && !isValidPhone(phone)) e.phone = f.errors.phone
+
+  const interest = s('interest')
+  if (!interest || !(f.interests as readonly string[]).includes(interest)) e.interest = f.errors.required
+
+  const message = s('message')
+  if (!message) e.message = f.errors.required
+  else if (message.length > MAX.message) e.message = f.errors.long
+  else if (message.length < 10) e.message = f.errors.messageMin
+  else if (MSG_CONTROL_RE.test(message) || (message.match(/\p{L}/gu)?.length ?? 0) < 3) {
+    e.message = f.errors.messageInvalid
+  }
+
   if (!d.get('consent')) e.consent = f.errors.consent
   return e
 }
@@ -54,6 +112,12 @@ export function ContactForm() {
 
   const onBlur = (k: Field, form: HTMLFormElement | null) => {
     if (!form) return
+    const e = validate(new FormData(form))
+    setErrors((p) => ({ ...p, [k]: e[k] }))
+  }
+
+  const onChange = (k: Field, form: HTMLFormElement | null) => {
+    if (!form || !errors[k]) return
     const e = validate(new FormData(form))
     setErrors((p) => ({ ...p, [k]: e[k] }))
   }
@@ -142,10 +206,12 @@ export function ContactForm() {
         type={type}
         inputMode={type === 'email' ? 'email' : type === 'tel' ? 'tel' : undefined}
         autoComplete={auto}
-        maxLength={MAX.short}
+        minLength={k === 'name' || k === 'company' ? 2 : undefined}
+        maxLength={MAX[k]}
         required={req}
         className={input}
         onBlur={(e) => onBlur(k, e.currentTarget.form)}
+        onChange={(e) => onChange(k, e.currentTarget.form)}
       />
       {err(k)}
     </div>
@@ -184,15 +250,11 @@ export function ContactForm() {
 
   return (
     <form
-      action={ENDPOINT || undefined}
-      method="POST"
       noValidate
       onSubmit={onSubmit}
       aria-labelledby={`${uid}-title`}
       className="grid-12 relative gap-y-8"
     >
-      <input type="hidden" name="_form_key" value={FORM_KEY} />
-      <input type="hidden" name="_form_name" value={FORM_NAME} />
       <h3 id={`${uid}-title`} className="label col-span-12 text-accent">
         {f.title}
       </h3>
@@ -212,6 +274,7 @@ export function ContactForm() {
           defaultValue=""
           className={`${input} appearance-none [&>option]:bg-graphite-950`}
           onBlur={(e) => onBlur('interest', e.currentTarget.form)}
+          onChange={(e) => onChange('interest', e.currentTarget.form)}
         >
           <option value="" disabled>
             {f.choose}
@@ -234,9 +297,11 @@ export function ContactForm() {
           {...a11y('message')}
           required
           rows={5}
+          minLength={10}
           maxLength={MAX.message}
           className={`${input} resize-y`}
           onBlur={(e) => onBlur('message', e.currentTarget.form)}
+          onChange={(e) => onChange('message', e.currentTarget.form)}
         />
         {err('message')}
       </div>

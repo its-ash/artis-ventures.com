@@ -395,8 +395,12 @@ export const contact = {
     offline: 'The online form is not active yet. Please call or email us.',
     errors: {
       required: 'This field is necessary.',
+      name: 'Enter a valid full name using letters only (2–100 characters).',
+      company: 'Enter a valid company name (2–120 characters, no URLs).',
       email: 'Enter a valid email address.',
-      phone: 'Enter a valid phone number.',
+      phone: 'Enter a valid phone number (7–15 digits).',
+      messageMin: 'Enter a message of at least 10 characters.',
+      messageInvalid: 'Enter a clear message with valid text.',
       consent: 'You must agree before you send.',
       long: 'This text is too long.',
     },
